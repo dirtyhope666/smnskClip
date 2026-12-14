@@ -1,0 +1,13 @@
+{
+  "channels": [
+    { "name": "Мой стример", "url": "https://www.twitch.tv/ИМЯ_КАНАЛА/videos?filter=archives" }
+  ],
+  "everyMinutes": 30,
+  "clips": 3,
+  "length": 30,
+  "subtitles": true,
+  "banner": "",
+  "publish": ["telegram"],
+  "youtubePrivacy": "private",
+  "title": "{title} | {channel} #shorts"
+}
