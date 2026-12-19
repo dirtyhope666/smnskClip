@@ -406,18 +406,27 @@ addEventListener('visibilitychange',()=>{if(ac&&!document.hidden&&(job||gRec))ac
 /* если звук видео по какой-то причине не доходит до записи (в Safari так бывает после смены файла), подмешиваем звук из уже
    расшифрованной дорожки: она играет с того же места и той же скоростью, паузы и перемотки видео повторяет */
 function audioGuard(){
+  /* анализатор подключаем к «немому» выходу: в Safari без этого он не обрабатывает звук и показывает тишину, из-за чего звук двоился */
   const an=ac.createAnalyser();an.fftSize=1024;srcNode.connect(an);
-  const buf=new Float32Array(1024);let fb=null,quiet=0;const g={fallback:false};
+  const mute=ac.createGain();mute.gain.value=0;an.connect(mute);mute.connect(ac.destination);
+  const buf=new Float32Array(1024),rms=()=>{an.getFloatTimeDomainData(buf);let sum=0;for(const v of buf)sum+=v*v;return Math.sqrt(sum/buf.length)};
+  let fb=null,quiet=0,loud=0,ready=false;const g={fallback:false,off:false};
+  /* проверка самого анализатора: пускаем в него тихий тон. Если он его не видит, защите верить нельзя, и она отключается */
+  const probe=ac.createOscillator(),pg=ac.createGain();pg.gain.value=.2;probe.connect(pg);pg.connect(an);probe.start();
+  const probeT=setTimeout(()=>{if(rms()>.005)ready=true;else g.off=true;try{probe.stop();probe.disconnect();pg.disconnect()}catch{}},500);
   const stopFb=()=>{try{fb&&fb.stop()}catch{}fb=null};
   const startFb=()=>{stopFb();if(!soundBuf||!g.fallback||video.currentTime>=soundBuf.duration)return;
     fb=ac.createBufferSource();fb.buffer=soundBuf;fb.playbackRate.value=video.playbackRate||1;fb.connect(recDest);fb.start(0,video.currentTime)};
   const onPlay=()=>{if(g.fallback)startFb()};
   video.addEventListener('pause',stopFb);video.addEventListener('playing',onPlay);
-  const iv=setInterval(()=>{if(g.fallback||video.paused||video.muted||!env)return;
-    an.getFloatTimeDomainData(buf);let sum=0;for(const v of buf)sum+=v*v;
+  const iv=setInterval(()=>{if(!ready||g.off||video.paused||video.muted||!env)return;
+    const r=rms();
+    if(g.fallback){/* основной звук ожил: запасной сразу выключаем, чтобы не двоилось */
+      if(r>.003){if(++loud>=2){g.fallback=false;stopFb();loud=0}}else loud=0;return}
     const want=env[Math.floor(video.currentTime/STEP)]>.015;
-    if(want&&Math.sqrt(sum/buf.length)<.0005){if((quiet+=.25)>=1.25){g.fallback=true;startFb()}}else quiet=0},250);
-  g.stop=()=>{clearInterval(iv);stopFb();video.removeEventListener('pause',stopFb);video.removeEventListener('playing',onPlay);try{srcNode.disconnect(an)}catch{}};
+    if(want&&r<.0005){if((quiet+=.25)>=1.25){g.fallback=true;quiet=0;startFb()}}else quiet=0},250);
+  g.stop=()=>{clearInterval(iv);clearTimeout(probeT);stopFb();video.removeEventListener('pause',stopFb);video.removeEventListener('playing',onPlay);
+    try{probe.stop()}catch{}for(const n of [probe,pg,mute])try{n.disconnect()}catch{}try{srcNode.disconnect(an)}catch{}try{an.disconnect()}catch{}};
   return g;
 }
 function recorder(canvas,fps,rate){
@@ -1852,12 +1861,12 @@ async function byLink(){
   $('byLink').disabled=true;say(st,'Скачиваю видео, это может занять пару минут…');
   try{
     const r=await fetch(direct?u.href:'api/get?url='+encodeURIComponent(u.href));
-    if(!r.ok)throw new Error(r.headers.get('x-smnsk')?await r.text():direct?'сайт с файлом ответил ошибкой '+r.status:'для таких ссылок нужен сервер smnskClip');
+    if(!r.ok)throw new Error(r.headers.get('x-smnsk')?await r.text():direct?'сайт с файлом ответил ошибкой '+r.status:srvDown(r.status));
     const blob=await r.blob();
     say(st,'Видео загружено.');
     await loadFile(new File([blob],'link.mp4',{type:blob.type||'video/mp4'}));
   }catch(e){
-    say(st,'Не получилось: '+(e instanceof TypeError?(direct?'сайт с файлом не разрешает скачивать его из браузера':'для таких ссылок нужен сервер smnskClip'):e.message),true);
+    say(st,'Не получилось: '+(e instanceof TypeError?(direct?'сайт с файлом не разрешает скачивать его из браузера':srvDown()):e.message),true);
   }
   $('byLink').disabled=false;
 }
@@ -2164,6 +2173,8 @@ function wav(samples,rate){
 let soundBuf=null;
 /* автосубтитры и загрузка по ссылке работают только с сервером smnskClip; без него убираем эти кнопки и говорим, что делать */
 let hasServer=false;
+/* сервер есть (api/ping ответил), но запрос не дошёл: он спит, упал или ему не хватило памяти */
+const srvDown=code=>hasServer?'сервер не ответил'+(code?' (ошибка '+code+')':'')+'. Он мог уснуть или перезапуститься, попробуй ещё раз через минуту. Если повторится, открой адрес_сайта/api/health':'нужен сервер smnskClip';
 function serverUi(){
   $('subAuto').hidden=!hasServer;$('url').closest('.link').hidden=!hasServer;
   const sub=$('subSt'),lk=$('linkSt');
@@ -2189,13 +2200,13 @@ $('subAuto').onclick=async()=>{
       const rate=16000,len=Math.ceil((q.end-q.start)*rate),off=new OfflineAudioContext(1,len,rate),src=off.createBufferSource();
       src.buffer=soundBuf;src.connect(off.destination);src.start(0,q.start,q.end-q.start);
       const r=await fetch('api/transcribe',{method:'POST',body:wav((await off.startRendering()).getChannelData(0),rate)});
-      if(!r.ok)throw new Error(r.headers.get('x-smnsk')?await r.text():'нужен сервер smnskClip');
+      if(!r.ok)throw new Error(r.headers.get('x-smnsk')?await r.text():srvDown(r.status));
       const words=await r.json();cues=cues.filter(c=>c.end<=q.start||c.start>=q.end);
       for(let k=0;k<words.length;k+=4){const g=words.slice(k,k+4);cues.push({start:q.start+g[0].s,end:q.start+g.at(-1).e,text:g.map(w=>w.w.trim()).join(' '),words:g.map(w=>({w:w.w.trim(),s:q.start+w.s,e:q.start+w.e}))})}
       cues.sort((a,b)=>a.start-b.start);
     }
     say(st,'Готово. Проверь текст ниже: распознавание ошибается.');listCues();
-  }catch(e){say(st,'Не получилось: '+(e instanceof TypeError?'нужен сервер smnskClip':e.message),true)}
+  }catch(e){say(st,'Не получилось: '+(e instanceof TypeError?srvDown():e.message),true)}
   $('subAuto').disabled=false;
 };
 function wordsOf(q){
@@ -2441,24 +2452,52 @@ for(const kind of ['gen','clip']){
 const SES='smnskclip-session';let session=null,me=null,authOn=false,pushT=0,loginRun=0;
 try{session=localStorage.getItem(SES)}catch{}
 const srvApi=(p,o={})=>fetch('api/'+p,{...o,headers:{'content-type':'application/json',...(session?{authorization:'Bearer '+session}:{})}});
+/* внутри Telegram (Mini App) профиль лежит в хранилище бота, вход происходит сам; в обычном браузере работает вход через сервер */
+let miniApp=false,synced={};
+const tgW=()=>window.Telegram&&window.Telegram.WebApp;
+const srvCall=(name,data)=>new Promise((ok,no)=>tgW().Serverless.call(name,data,(err,res)=>err?no(err):ok(res)));
+const presetMap=()=>{const m={};for(const k of ['gen','clip'])for(const n of Object.keys(store[k]))m[k+':'+n]=JSON.stringify(store[k][n]);return m};
 function saveProfile(){
   if(!session||!me)return;clearTimeout(pushT);
-  pushT=setTimeout(async()=>{try{const r=await srvApi('me',{method:'PUT',body:JSON.stringify({presets:{gen:store.gen,clip:store.clip},fav:store.fav})});
-    say($('meSt'),r.ok?'Пресеты сохранены в профиле.':'Не удалось сохранить в профиле. Они остались в этом браузере.',!r.ok)}catch{say($('meSt'),'Нет связи с сервером. Пресеты остались в этом браузере.',true)}},800);
+  pushT=setTimeout(async()=>{try{
+    if(miniApp){
+      const cur=presetMap(),set=[],del=[];
+      for(const key in cur)if(synced[key]!==cur[key]){const i=key.indexOf(':');set.push([key.slice(0,i),key.slice(i+1),JSON.parse(cur[key])])}
+      for(const key in synced)if(!(key in cur)){const i=key.indexOf(':');del.push([key.slice(0,i),key.slice(i+1)])}
+      await srvCall('profileSet',{set,del,fav:store.fav});synced=cur;say($('meSt'),'Пресеты сохранены в Telegram.');return;
+    }
+    const r=await srvApi('me',{method:'PUT',body:JSON.stringify({presets:{gen:store.gen,clip:store.clip},fav:store.fav})});
+    say($('meSt'),r.ok?'Пресеты сохранены в профиле.':'Не удалось сохранить в профиле. Они остались в этом браузере.',!r.ok)
+  }catch(e){say($('meSt'),(miniApp&&e&&e.message?e.message+'. ':'Нет связи с сервером. ')+'Пресеты остались в этом браузере.',true)}},800);
 }
 async function loadProfile(){
-  const r=await srvApi('me');
-  if(r.status===401){session=null;me=null;try{localStorage.removeItem(SES)}catch{}return}
-  const d=await r.json();me=d.user;
+  let d;
+  if(miniApp){
+    d=await srvCall('profileGet');synced={};
+    for(const k of ['gen','clip'])for(const n of Object.keys(d.presets[k]))synced[k+':'+n]=JSON.stringify(d.presets[k][n]);
+    d={user:me,data:d};
+  }else{
+    const r=await srvApi('me');
+    if(r.status===401){session=null;me=null;try{localStorage.removeItem(SES)}catch{}return}
+    d=await r.json();me=d.user;
+  }
   for(const k of ['gen','clip'])store[k]={...store[k],...d.data.presets[k]};
   store.fav={...store.fav,...d.data.fav};
   try{localStorage.setItem('smnskclip-presets',JSON.stringify(store))}catch{}
   listPresets('gen');listPresets('clip');saveProfile();
 }
+function initMini(){
+  const w=tgW();if(!w||!w.initData||!w.Serverless)return;
+  miniApp=true;try{w.ready();w.expand()}catch{}
+  const u=w.initDataUnsafe&&w.initDataUnsafe.user||{};
+  me={name:[u.first_name,u.last_name].filter(Boolean).join(' ')||'Telegram',username:u.username||''};authOn=true;session='tg';
+  loadProfile().catch(e=>say($('meSt'),'Не удалось загрузить профиль: '+(e&&e.message||'ошибка'),true)).then(renderMe);
+}
 function renderMe(){
   const guest=authOn&&!session,inn=authOn&&!!session&&!!me;
   $('meGuest').hidden=!guest;$('meIn').hidden=!inn;
-  if(inn)$('meHello').textContent='Ты вошёл как '+me.name+(me.username?' (@'+me.username+')':'')+'.';
+  if(inn)$('meHello').textContent=miniApp?'Ты в профиле Telegram: '+me.name+'. Пресеты хранятся в Telegram и открываются на любом устройстве.':'Ты вошёл как '+me.name+(me.username?' (@'+me.username+')':'')+'.';
+  $('meLogout').hidden=miniApp;
   const D=['Вход пока не настроен на сервере.','Вход через Telegram работает на своём сервере smnskClip. Здесь пресеты хранятся в этом браузере и в файле.'],t=$('meSt').textContent;
   if(!t||D.includes(t))$('meSt').textContent=authOn?'':hasServer?D[0]:D[1];
   renderPs();
@@ -2502,6 +2541,8 @@ $('meLogin').onclick=async()=>{
 };
 $('meLogout').onclick=async()=>{try{await srvApi('logout',{method:'POST'})}catch{}session=null;me=null;try{localStorage.removeItem(SES)}catch{}say($('meSt'),'Ты вышел. Пресеты остались в этом браузере.');renderMe()};
 renderMe();
+if(tgW()&&tgW().initData)initMini();
+else if(/tgWebApp|tgcloud\.ai/.test(location.href)){const sc=document.createElement('script');sc.src='https://telegram.org/js/telegram-web-app.js';sc.onload=initMini;document.head.append(sc)}
 
 /* вставь сюда ссылку на Telegram, и она появится внизу страницы */
 const TG_LINK='https://t.me/smnskVPN';
