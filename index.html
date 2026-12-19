@@ -249,8 +249,11 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.45);background:
   .cols,.cols[data-shape="16:9"]{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:26px}
   .cols .phone,.cols[data-shape="16:9"] .phone{position:sticky;top:24px;max-width:min(100%,calc((100vh - 220px)*1.45))}
 }
-body.busy *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;transition:none!important}body.busy .glass-lens,body.busy [data-drop]{display:none!important}
+body.busy *:not(.dock):not(.dock *){backdrop-filter:none!important;-webkit-backdrop-filter:none!important;transition:none!important}body.busy .dock .drop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .rng{display:flex;align-items:center;gap:8px}.rng input{flex:1;min-width:0}.rng output{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;opacity:.7;font-size:13px}
+.psrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}.psrow:first-of-type{border-top:0}
+.psrow .nm{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left;background:none;box-shadow:none;padding:4px 6px;border-radius:10px}.psrow input{flex:1;min-width:0}
+.psrow small{color:var(--mute);font-size:12px}.psrow button:not(.nm){padding:6px 12px}.psrow .star[aria-pressed=true]{background:var(--primary)}
 </style>
 
 <canvas class="aura" id="aura" aria-hidden="true"></canvas>
@@ -274,7 +277,8 @@ body.busy *{backdrop-filter:none!important;-webkit-backdrop-filter:none!importan
     <div class="panel">
       <h2>Поиск моментов</h2>
       <div class="grid">
-        <label>Длина клипа<select id="len"><option value="15">15 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option></select></label>
+        <label>Длина клипа<select id="len"><option value="15">15 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option><option value="120">2 минуты</option><option value="180">3 минуты</option><option value="300">5 минут</option><option value="600">10 минут</option></select></label>
+        <label>Как резать<select id="cutMode"><option value="moments">Лучшие моменты</option><option value="parts">Подряд, по частям</option></select></label>
         <label>Сколько клипов<select id="count"><option>3</option><option selected>5</option><option>8</option><option>12</option><option>20</option></select></label>
         <label>Что за видео<select id="kind"><option value="stream">Стрим с вебкой</option><option value="game">Игра</option><option value="talk">Разговор, подкаст</option></select></label>
         <label class="check"><input type="checkbox" id="look">Смотреть картинку (дольше, точнее)</label>
@@ -286,6 +290,7 @@ body.busy *{backdrop-filter:none!important;-webkit-backdrop-filter:none!importan
         <button class="main" id="renderAll" disabled>Смонтировать все</button>
         <button id="stop" hidden>Остановить</button>
         <button id="again" disabled>Найти заново</button>
+        <button id="addClip" disabled>Добавить клип отсюда</button>
       </div>
       <progress id="prog" max="1" value="0" hidden></progress>
       <div id="out"></div>
@@ -335,12 +340,20 @@ body.busy *{backdrop-filter:none!important;-webkit-backdrop-filter:none!importan
       <p class="status" id="gSt" role="status">Запись идёт в реальном времени: не сворачивай вкладку.</p>
       <div id="gOut"></div>
     <details class="panel fold"><summary>Мои пресеты залипалок</summary><div class="link" style="margin-top:0"><input type="text" id="genPsName" maxlength="24" placeholder="Название" aria-label="Название пресета"><button class="main" id="genPsSave">Сохранить</button></div><div class="row" id="genPresets" style="margin-top:12px"></div><div class="row" style="margin-top:12px"><button id="genPsOut">Скачать файлом</button><label class="btnfile">Загрузить из файла<input type="file" id="genPsIn" accept=".json,application/json"></label></div><div id="genPsFiles"></div><p class="status" id="genPsSt" role="status">Картинки и видео баннеров в пресет не входят.</p></details>
-    <details class="panel fold"><summary>Скины шариков и участники битв</summary><p class="status">Планеты, мячи, страны и свои картинки. В «Гонке шаров», «Паутине», «Арене» и «Клинках» выбери минимум двоих, они станут бойцами. В остальных сценах шарики по очереди берут выбранные скины.</p><div class="row"><button id="skinNone">Убрать всех</button><label class="btnfile">Свои картинки<input type="file" id="skinFile" accept="image/*" multiple></label></div><div id="skins"></div></details>
+    <details class="panel fold"><summary>Скины шариков</summary><p class="status">Планеты, мячи, страны и свои картинки. В «Гонке шаров», «Паутине», «Арене» и «Клинках» выбери минимум двоих, они станут бойцами. В остальных сценах шарики по очереди берут выбранные скины.</p><div class="row"><button id="skinNone">Убрать всех</button><label class="btnfile">Свои картинки<input type="file" id="skinFile" accept="image/*" multiple></label></div><div id="skins"></div></details>
     <div class="panel"><h2>Формат и запись</h2><div class="grid"><label>Формат<select id="g_fmt"><option value="9:16">Вертикальный 9:16</option><option value="1:1">Квадрат 1:1</option><option value="4:5">Прямоугольник 4:5</option><option value="16:9">Горизонтальный 16:9</option></select></label><label>Качество<select id="g_quality"><option value="1">HD 720p</option><option value="1.5">Full HD 1080p</option></select></label><label>Кадров в секунду<select id="g_fps"><option value="30">30</option><option value="60">60</option></select></label><label>Длина ролика<select id="g_len"><option value="10">10 секунд</option><option value="15">15 секунд</option><option value="30">30 секунд</option><option value="45">45 секунд</option><option value="60">1 минута</option><option value="90">1,5 минуты</option><option value="120">2 минуты</option><option value="180">3 минуты</option><option value="300">5 минут</option><option value="600">10 минут</option></select></label><label class="check"><input type="checkbox" id="g_pace">Растянуть сюжет на всю длину</label><label class="check"><input type="checkbox" id="g_timer">Таймер на видео</label><label>Сколько роликов подряд<select id="g_batch"><option value="1">1</option><option value="3">3</option><option value="5">5</option></select></label></div></div><div class="panel"><h2>Слои и разрушение</h2><div class="grid"><label><span><span id="countName"></span>: <output></output></span><input type="range" id="g_count"></label><div class="spirals"><span>Пресеты спиралей</span><div class="row" id="spirals"></div></div><label>Вращение слоёв<select id="g_sync"><option value="together">В одну сторону</option><option value="alt">Через один навстречу</option><option value="wave">Волной (разная скорость)</option><option value="swing">Качели</option><option value="apart">Вразнобой</option></select></label><label><span>Закрутка спирали: <output></output></span><input type="range" id="g_twist" min="0" max="100" data-unit="%"></label><label data-screw><span>Вес шара: <output></output></span><input type="range" id="g_weight" min="1" max="10" data-unit=""></label><label data-web>Как рвётся паутина<select id="g_web"><option value="touch">Режет каждую нить на пути</option><option value="all">Рвётся вся паутина, по жизням</option></select></label><label data-rings>Как ломаются слои<select id="g_mode"><option value="gap">Шар вылетает в щель</option><option value="hits">Разбиваются ударами</option></select></label><label data-rings><span>Прочность слоя: <output></output></span><input type="range" id="g_hp" min="1" max="10" data-unit=""></label><label data-rings><span>Ширина щели: <output></output></span><input type="range" id="g_gap" min="30" max="160" data-unit=""></label><label data-rings><span>Толщина слоя: <output></output></span><input type="range" id="g_thick" min="3" max="18" data-unit=""></label><label><span>Скорость вращения: <output></output></span><input type="range" id="g_spin" min="0" max="300" data-unit="%"></label><label>Эффект разрушения<select id="g_fx"><option value="shards">Осколки</option><option value="sparks">Искры</option><option value="dissolve">Растворение</option><option value="wave">Ударная волна</option><option value="collapse">Схлопывание</option><option value="dust">Распад в пыль</option><option value="random">Всё вперемешку</option><option value="none">Без эффекта</option></select></label><label><span>Сила разрушения: <output></output></span><input type="range" id="g_power" min="20" max="250" data-unit="%"></label></div></div><div class="panel"><h2>Вид и свечение</h2><div class="grid"><label class="check"><input type="checkbox" id="g_tail">Хвост за шаром</label><label class="check"><input type="checkbox" id="g_impact">Вспышка от удара</label><label class="check"><input type="checkbox" id="g_shake">Встряска при разрушении</label><label>Тип свечения<select id="g_glowType"><option value="neon">Неон</option><option value="soft">Мягкое</option><option value="aura">Аура</option><option value="pulse">Пульс от ударов</option><option value="cyber">Кибер</option><option value="off">Без свечения</option></select></label><label><span>Свечение: <output></output></span><input type="range" id="g_glow" min="0" max="100" data-unit="%"></label><label>Палитра<select id="g_palette"><option value="rainbow">Радуга</option><option value="neon">Неон</option><option value="fire">Огонь</option><option value="ice">Лёд</option><option value="candy">Пастель</option><option value="mono">Чёрно-белая</option></select></label><label>Фон<select id="g_bg"><option value="#0b0b0c">Чёрный</option><option value="#1d1e22">Графит</option><option value="#0c1030">Тёмно-синий</option><option value="#1c0b24">Фиолетовый</option><option value="#f3f4f4">Белый</option></select></label><label class="check"><input type="checkbox" id="g_trail">Шлейф за движением</label><label class="check"><input type="checkbox" id="g_counter">Показывать счётчик</label></div></div><div class="panel"><h2>Физика</h2><div class="grid"><label><span>Шариков: <output></output></span><input type="range" id="g_balls" min="1" max="20" data-unit=""></label><label><span>Плотность: <output></output></span><input type="range" id="g_density" min="60" max="220" data-unit="%"></label><label><span>Упругость: <output></output></span><input type="range" id="g_bounce" min="70" max="110" data-unit="%"></label><label><span>Сопротивление воздуха: <output></output></span><input type="range" id="g_drag" min="0" max="100" data-unit="%"></label><label class="check"><input type="checkbox" id="g_collide">Шары сталкиваются</label><label><span>Скорость: <output></output></span><input type="range" id="g_speed" min="40" max="250" data-unit="%"></label><label>Мир<select id="g_world"><option value="auto">Как у сцены</option><option value="earth">Земля</option><option value="moon">Луна (в 6 раз легче)</option><option value="mars">Марс</option><option value="jupiter">Юпитер (тяжело)</option><option value="zero">Невесомость</option><option value="up">Антигравитация (кроме сцен с полом)</option><option value="side">Боковая (кроме сцен с полом)</option><option value="pulse">Качели (вверх и вниз)</option><option value="flip">Переворот (кроме сцен с полом)</option></select></label><label><span>Гравитация: <output></output></span><input type="range" id="g_gravity" min="0" max="250" data-unit="%"></label><label><span>Ветер: <output></output></span><input type="range" id="g_wind" min="-100" max="100" data-unit=""></label><label><span>Турбулентность: <output></output></span><input type="range" id="g_turb" min="0" max="100" data-unit="%"></label><label><span>Размер шара: <output></output></span><input type="range" id="g_ball" min="50" max="200" data-unit="%"></label></div></div><div class="panel"><h2>Текст и звук</h2><div class="grid"><label>Текст сверху<input type="text" id="g_title" maxlength="50"></label><label><span>Размер текста: <output></output></span><input type="range" id="g_size" min="24" max="60" data-unit=""></label><label>Подпись снизу<input type="text" id="g_mark" maxlength="30" placeholder="@твой_ник"></label><label>Звук ударов<select id="g_sound"><option value="soft">Мягкий</option><option value="bell">Колокольчики</option><option value="bit">8-бит</option><option value="stairs">Мелодия «Ступени»</option><option value="night">Мелодия «Ночь»</option><option value="chase">Мелодия «Погоня»</option><option value="off">Без звука</option></select></label><label><span>Громкость: <output></output></span><input type="range" id="g_vol" min="0" max="100" data-unit="%"></label></div></div>
   </div>
 </div></section>
 
-<section id="faq"><h2>Вопросы</h2><div class="panel">
+<section id="me"><h2>Профиль</h2>
+<div class="panel" id="meBox">
+<div id="meGuest" hidden><p>Войди через Telegram, чтобы хранить пресеты на сайте и открывать их с любого устройства. Регистрация не нужна: без входа сайт работает как раньше.</p>
+<div class="row"><button class="main" id="meLogin">Войти через Telegram</button><a class="btn main" id="meOpen" hidden target="_blank" rel="noopener">Открыть Telegram</a></div></div>
+<div id="meIn" hidden><p id="meHello"></p><div class="row"><button id="meLogout">Выйти</button></div></div>
+<p class="status" id="meSt" role="status"></p>
+</div>
+<div class="panel" id="mePs"></div>
+<h2>Вопросы</h2><div class="panel" id="faq">
 <details><summary>Как это работает?</summary><ol class="steps" style="padding:0">
 <li><b>Загрузи видео</b><span>Запись стрима или любой ролик</span></li>
 <li><b>Выбери моменты</b><span>Самые громкие найдутся сами</span></li>
@@ -353,7 +366,7 @@ body.busy *{backdrop-filter:none!important;-webkit-backdrop-filter:none!importan
 </div></section>
 
 <footer class="foot">by <a href="https://smnskvpn.shop" target="_blank" rel="noopener">smnskVPN</a><a id="tg" hidden target="_blank" rel="noopener">Telegram</a></footer>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="icfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b4b8c4"/></linearGradient><symbol id="ic-home" viewBox="0 0 24 24"><path d="M10.6 2.7a2.4 2.4 0 0 1 2.8 0l7.2 5.3c.9.6 1.4 1.7 1.4 2.8v8.1c0 1.8-1.4 3.2-3.2 3.2h-2.3c-.7 0-1.3-.6-1.3-1.3v-4.4c0-.9-.7-1.6-1.6-1.6h-1.4c-.9 0-1.6.7-1.6 1.6v4.4c0 .7-.6 1.3-1.3 1.3H5.2c-1.8 0-3.2-1.4-3.2-3.2v-8.1c0-1.1.5-2.2 1.4-2.8z"/></symbol><symbol id="ic-cut" viewBox="9 4 84 98"><path fill-rule="evenodd" d="M9.6 26.8Q8.9 23.3 12.3 22.6L24.0 20.1Q27.5 19.4 30.1 21.7L38.7 29.4Q41.3 31.8 37.9 32.5L15.4 37.3Q12.0 38.0 11.3 34.6ZM36.9 20.3Q34.3 17.9 37.7 17.2L47.5 15.1Q50.9 14.4 53.6 16.7L62.2 24.4Q64.8 26.8 61.4 27.5L51.6 29.6Q48.2 30.3 45.6 28.0ZM62.4 14.8Q59.7 12.5 63.2 11.8L77.8 8.7Q81.3 7.9 82.0 11.4L83.7 19.2Q84.4 22.6 81.0 23.3L77.0 24.2Q73.6 24.9 71.0 22.6ZM12.0 49.0Q12.0 43.0 18.0 43.0L82.0 43.0Q88.0 43.0 88.0 49.0L88.0 76.0Q88.0 100.0 64.0 100.0L36.0 100.0Q12.0 100.0 12.0 88.5L12.0 79.0Q12.0 77.0 14.0 76.8L38.0 74.7Q40.0 74.5 40.0 76.5L40.0 84.0Q40.0 89.0 44.3 86.5L65.7 74.0Q70.0 71.5 65.7 69.0L44.3 56.5Q40.0 54.0 40.0 59.0L40.0 64.5Q40.0 66.5 38.0 66.7L14.0 68.8Q12.0 69.0 12.0 67.0Z"/></symbol><symbol id="ic-spin" viewBox="0 0 24 24"><path d="M10.67 12.43 L10.57 12.32 L10.48 12.20 L10.40 12.06 L10.34 11.91 L10.29 11.75 L10.25 11.58 L10.24 11.40 L10.24 11.22 L10.26 11.03 L10.30 10.83 L10.37 10.64 L10.45 10.45 L10.56 10.26 L10.68 10.09 L10.83 9.92 L11.00 9.76 L11.19 9.61 L11.40 9.48 L11.62 9.37 L11.86 9.28 L12.11 9.22 L12.37 9.17 L12.64 9.15 L12.92 9.16 L13.20 9.20 L13.49 9.26 L13.77 9.35 L14.04 9.48 L14.31 9.63 L14.57 9.81 L14.81 10.01 L15.04 10.24 L15.25 10.50 L15.43 10.78 L15.59 11.09 L15.73 11.41 L15.83 11.75 L15.91 12.10 L15.95 12.47 L15.95 12.84 L15.92 13.22 L15.85 13.60 L15.75 13.97 L15.61 14.34 L15.43 14.70 L15.22 15.05 L14.97 15.38 L14.68 15.69 L14.37 15.98 L14.02 16.24 L13.65 16.47 L13.25 16.67 L12.83 16.83 L12.39 16.95 L11.93 17.03 L11.47 17.07 L10.99 17.06 L10.52 17.01 L10.04 16.92 L9.57 16.77 L9.11 16.59 L8.66 16.36 L8.23 16.08 L7.82 15.76 L7.44 15.40 L7.09 15.01 L6.78 14.57 L6.50 14.11 L6.27 13.62 L6.08 13.10 L5.94 12.56 L5.85 12.00 L5.81 11.43 L5.82 10.86 L5.89 10.28 L6.01 9.70 L6.19 9.13 L6.42 8.58 L6.70 8.04 L7.04 7.53 L7.42 7.05 L7.85 6.60 L8.33 6.18 L8.85 5.81 L9.40 5.49 L9.99 5.22 L10.61 5.00 L11.25 4.83 L11.90 4.73 L12.58 4.69 L13.25 4.70 L13.93 4.78 L14.61 4.93 L15.27 5.14 L15.92 5.41 L16.55 5.74 L17.14 6.14 L17.71 6.59 L18.23 7.09 L18.71 7.64 L19.14 8.25 L19.51 8.89 L19.83 9.57 L20.08 10.28 L20.27 11.02 L20.39 11.78 L20.44 12.55 L20.42 13.33 L20.33 14.11 L20.16 14.89 L19.92 15.65 L19.61 16.39 L19.23 17.11 L18.78 17.79 L18.27 18.44 L17.70 19.04 L17.07 19.58 L16.38 20.07 L15.65 20.50 L14.88 20.86" fill="none" style="stroke:var(--st,currentColor)" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="ic-faq" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.1 4.6c-2 0-3.4 1.2-3.5 2.9 0 .6.4 1 1 1s1-.4 1.1-.9c.1-.7.7-1.1 1.4-1.1.8 0 1.4.5 1.4 1.2 0 .6-.3.9-1 1.4-.9.6-1.5 1.2-1.5 2.4v.2c0 .6.4 1 1 1s1-.4 1-1v-.1c0-.6.2-.8 1-1.3 1-.7 1.7-1.4 1.7-2.7 0-1.9-1.5-3-3.6-3zM12 16.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z"/></symbol></defs></svg><nav class="dock" aria-label="Разделы"><a href="#home" aria-current="true"><svg class="ic"><use href="#ic-home"/></svg><span>Главная</span></a><a href="#cut"><svg class="ic"><use href="#ic-cut"/></svg><span>Нарезка</span></a><a href="#gen"><svg class="ic sp"><use href="#ic-spin"/></svg><span>Залипалки</span></a><a href="#faq"><svg class="ic"><use href="#ic-faq"/></svg><span>Вопросы</span></a></nav>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="icfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b4b8c4"/></linearGradient><symbol id="ic-home" viewBox="0 0 24 24"><path d="M10.6 2.7a2.4 2.4 0 0 1 2.8 0l7.2 5.3c.9.6 1.4 1.7 1.4 2.8v8.1c0 1.8-1.4 3.2-3.2 3.2h-2.3c-.7 0-1.3-.6-1.3-1.3v-4.4c0-.9-.7-1.6-1.6-1.6h-1.4c-.9 0-1.6.7-1.6 1.6v4.4c0 .7-.6 1.3-1.3 1.3H5.2c-1.8 0-3.2-1.4-3.2-3.2v-8.1c0-1.1.5-2.2 1.4-2.8z"/></symbol><symbol id="ic-cut" viewBox="9 4 84 98"><path fill-rule="evenodd" d="M9.6 26.8Q8.9 23.3 12.3 22.6L24.0 20.1Q27.5 19.4 30.1 21.7L38.7 29.4Q41.3 31.8 37.9 32.5L15.4 37.3Q12.0 38.0 11.3 34.6ZM36.9 20.3Q34.3 17.9 37.7 17.2L47.5 15.1Q50.9 14.4 53.6 16.7L62.2 24.4Q64.8 26.8 61.4 27.5L51.6 29.6Q48.2 30.3 45.6 28.0ZM62.4 14.8Q59.7 12.5 63.2 11.8L77.8 8.7Q81.3 7.9 82.0 11.4L83.7 19.2Q84.4 22.6 81.0 23.3L77.0 24.2Q73.6 24.9 71.0 22.6ZM12.0 49.0Q12.0 43.0 18.0 43.0L82.0 43.0Q88.0 43.0 88.0 49.0L88.0 76.0Q88.0 100.0 64.0 100.0L36.0 100.0Q12.0 100.0 12.0 88.5L12.0 79.0Q12.0 77.0 14.0 76.8L38.0 74.7Q40.0 74.5 40.0 76.5L40.0 84.0Q40.0 89.0 44.3 86.5L65.7 74.0Q70.0 71.5 65.7 69.0L44.3 56.5Q40.0 54.0 40.0 59.0L40.0 64.5Q40.0 66.5 38.0 66.7L14.0 68.8Q12.0 69.0 12.0 67.0Z"/></symbol><symbol id="ic-spin" viewBox="0 0 24 24"><path d="M10.67 12.43 L10.57 12.32 L10.48 12.20 L10.40 12.06 L10.34 11.91 L10.29 11.75 L10.25 11.58 L10.24 11.40 L10.24 11.22 L10.26 11.03 L10.30 10.83 L10.37 10.64 L10.45 10.45 L10.56 10.26 L10.68 10.09 L10.83 9.92 L11.00 9.76 L11.19 9.61 L11.40 9.48 L11.62 9.37 L11.86 9.28 L12.11 9.22 L12.37 9.17 L12.64 9.15 L12.92 9.16 L13.20 9.20 L13.49 9.26 L13.77 9.35 L14.04 9.48 L14.31 9.63 L14.57 9.81 L14.81 10.01 L15.04 10.24 L15.25 10.50 L15.43 10.78 L15.59 11.09 L15.73 11.41 L15.83 11.75 L15.91 12.10 L15.95 12.47 L15.95 12.84 L15.92 13.22 L15.85 13.60 L15.75 13.97 L15.61 14.34 L15.43 14.70 L15.22 15.05 L14.97 15.38 L14.68 15.69 L14.37 15.98 L14.02 16.24 L13.65 16.47 L13.25 16.67 L12.83 16.83 L12.39 16.95 L11.93 17.03 L11.47 17.07 L10.99 17.06 L10.52 17.01 L10.04 16.92 L9.57 16.77 L9.11 16.59 L8.66 16.36 L8.23 16.08 L7.82 15.76 L7.44 15.40 L7.09 15.01 L6.78 14.57 L6.50 14.11 L6.27 13.62 L6.08 13.10 L5.94 12.56 L5.85 12.00 L5.81 11.43 L5.82 10.86 L5.89 10.28 L6.01 9.70 L6.19 9.13 L6.42 8.58 L6.70 8.04 L7.04 7.53 L7.42 7.05 L7.85 6.60 L8.33 6.18 L8.85 5.81 L9.40 5.49 L9.99 5.22 L10.61 5.00 L11.25 4.83 L11.90 4.73 L12.58 4.69 L13.25 4.70 L13.93 4.78 L14.61 4.93 L15.27 5.14 L15.92 5.41 L16.55 5.74 L17.14 6.14 L17.71 6.59 L18.23 7.09 L18.71 7.64 L19.14 8.25 L19.51 8.89 L19.83 9.57 L20.08 10.28 L20.27 11.02 L20.39 11.78 L20.44 12.55 L20.42 13.33 L20.33 14.11 L20.16 14.89 L19.92 15.65 L19.61 16.39 L19.23 17.11 L18.78 17.79 L18.27 18.44 L17.70 19.04 L17.07 19.58 L16.38 20.07 L15.65 20.50 L14.88 20.86" fill="none" style="stroke:var(--st,currentColor)" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="ic-me" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4a4.7 4.7 0 1 0 0 9.4 4.7 4.7 0 0 0 0-9.4zM4 19.3c0-3.4 3.6-5.5 8-5.5s8 2.1 8 5.5c0 1.6-1.2 2.8-2.8 2.8H6.8C5.2 22.1 4 20.9 4 19.3z"/></symbol><symbol id="ic-faq" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.1 4.6c-2 0-3.4 1.2-3.5 2.9 0 .6.4 1 1 1s1-.4 1.1-.9c.1-.7.7-1.1 1.4-1.1.8 0 1.4.5 1.4 1.2 0 .6-.3.9-1 1.4-.9.6-1.5 1.2-1.5 2.4v.2c0 .6.4 1 1 1s1-.4 1-1v-.1c0-.6.2-.8 1-1.3 1-.7 1.7-1.4 1.7-2.7 0-1.9-1.5-3-3.6-3zM12 16.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z"/></symbol></defs></svg><nav class="dock" aria-label="Разделы"><a href="#home" aria-current="true"><svg class="ic"><use href="#ic-home"/></svg><span>Главная</span></a><a href="#cut"><svg class="ic"><use href="#ic-cut"/></svg><span>Нарезка</span></a><a href="#gen"><svg class="ic sp"><use href="#ic-spin"/></svg><span>Залипалки</span></a><a href="#me"><svg class="ic"><use href="#ic-me"/></svg><span>Профиль</span></a></nav>
 <video id="src" playsinline preload="auto"></video>
 </div>
 
@@ -385,9 +398,27 @@ function say(el,text,bad){el.textContent=text;el.classList.toggle('bad',!!bad)}
 /* ---------- звук и запись ---------- */
 let ac=null,recDest=null,srcNode=null;
 function audio(){
-  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();recDest=ac.createMediaStreamDestination();try{const o=ac.createOscillator(),g=ac.createGain();g.gain.value=.0002;o.connect(g);g.connect(recDest);o.start()}catch{}}
+  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();recDest=ac.createMediaStreamDestination();ac.onstatechange=()=>{if(ac.state!=='running'&&(job||gRec))ac.resume().catch(()=>{})};try{const o=ac.createOscillator(),g=ac.createGain();g.gain.value=.0002;o.connect(g);g.connect(recDest);o.start()}catch{}}
   if(ac.state==='suspended')ac.resume();
   return ac;
+}
+addEventListener('visibilitychange',()=>{if(ac&&!document.hidden&&(job||gRec))ac.resume().catch(()=>{})});
+/* если звук видео по какой-то причине не доходит до записи (в Safari так бывает после смены файла), подмешиваем звук из уже
+   расшифрованной дорожки: она играет с того же места и той же скоростью, паузы и перемотки видео повторяет */
+function audioGuard(){
+  const an=ac.createAnalyser();an.fftSize=1024;srcNode.connect(an);
+  const buf=new Float32Array(1024);let fb=null,quiet=0;const g={fallback:false};
+  const stopFb=()=>{try{fb&&fb.stop()}catch{}fb=null};
+  const startFb=()=>{stopFb();if(!soundBuf||!g.fallback||video.currentTime>=soundBuf.duration)return;
+    fb=ac.createBufferSource();fb.buffer=soundBuf;fb.playbackRate.value=video.playbackRate||1;fb.connect(recDest);fb.start(0,video.currentTime)};
+  const onPlay=()=>{if(g.fallback)startFb()};
+  video.addEventListener('pause',stopFb);video.addEventListener('playing',onPlay);
+  const iv=setInterval(()=>{if(g.fallback||video.paused||video.muted||!env)return;
+    an.getFloatTimeDomainData(buf);let sum=0;for(const v of buf)sum+=v*v;
+    const want=env[Math.floor(video.currentTime/STEP)]>.015;
+    if(want&&Math.sqrt(sum/buf.length)<.0005){if((quiet+=.25)>=1.25){g.fallback=true;startFb()}}else quiet=0},250);
+  g.stop=()=>{clearInterval(iv);stopFb();video.removeEventListener('pause',stopFb);video.removeEventListener('playing',onPlay);try{srcNode.disconnect(an)}catch{}};
+  return g;
 }
 function recorder(canvas,fps,rate){
   if(!window.MediaRecorder||!canvas.captureStream)throw new Error('Этот браузер не умеет записывать видео. Открой в свежем Chrome или Edge.');
@@ -1834,7 +1865,12 @@ $('byLink').onclick=byLink;
 $('url').onkeydown=e=>{if(e.key==='Enter')byLink()};
 function find(){
   const dur=video.duration,len=Math.min(+$('len').value,dur),n=+$('count').value;
-  if(env&&env.length){
+  if($('cutMode').value==='parts'){
+    /* просто режем всё видео подряд на куски выбранной длины, звук и картинку не анализируем */
+    clips=[];for(let t=0;t<dur-.5&&clips.length<300;t+=len){const e=Math.min(dur,t+len);if(e-t>=Math.min(3,len)||!clips.length)clips.push({start:t,end:e,score:null})}
+    const min=Math.round(clips.reduce((a,q)=>a+(q.end-q.start),0)/60);
+    say($('st'),`Видео нарезано подряд: ${clips.length} ${(k=>k%10===1&&k%100!==11?'часть':k%10>=2&&k%10<=4&&(k%100<10||k%100>=20)?'части':'частей')(clips.length)}${clips.length>=300?' (максимум 300)':''}. Монтаж идёт в реальном времени, всё целиком займёт около ${min} мин. Можно смонтировать любую часть отдельно.`);
+  }else if(env&&env.length){
     clips=scoreClips(len,n);
     say($('st'),`Найдено клипов: ${clips.length}. Оценка учитывает всплески громкости, крики и смех${motion.length?', движение':''}${cues.length?', слова':''}. Проверь перед монтажом.`);
   }else{
@@ -1847,7 +1883,7 @@ function find(){
 async function analyse(){
   if(job||!video.duration)return;
   const id=fileId;$('again').disabled=true;
-  if($('look').checked&&!motion.length){video.pause();await watch(id)}
+  if($('cutMode').value==='moments'&&$('look').checked&&!motion.length){video.pause();await watch(id)}
   if(id===fileId&&!job)find();
   $('again').disabled=false;
 }
@@ -1864,7 +1900,7 @@ function listClips(){
     const make=document.createElement('button');make.textContent='Смонтировать';make.onclick=()=>render([i]);
     row.append(b,mk('start','Начало'),mk('end','Конец'),look,make);box.append(row);
   });
-  $('renderAll').disabled=!clips.length;$('again').disabled=!video.duration||!isFinite(video.duration);
+  $('renderAll').disabled=!clips.length;$('again').disabled=$('addClip').disabled=!video.duration||!isFinite(video.duration);
 }
 function drawWave(){
   const w=$('wave'),g=w.getContext('2d'),css=getComputedStyle(document.body);g.clearRect(0,0,1200,160);
@@ -1928,12 +1964,13 @@ async function render(list){
   if(job)return;
   if(gRec)return say($('st'),'Сначала дождись конца записи залипалки.',true);
   job={cancel:false};
-  const lock=v=>{['renderAll','again','file','len','count','url','byLink','cfmt','play','seek','findAds','cutA','cutB','subAuto','kind','look','bnAdd','bnAddMedia'].forEach(id=>$(id).disabled=v);document.querySelectorAll('.clip input,#clips button').forEach(e=>e.disabled=v)};
+  const lock=v=>{['renderAll','again','file','len','count','url','byLink','cfmt','play','seek','findAds','cutA','cutB','subAuto','kind','look','bnAdd','bnAddMedia','cutMode','addClip'].forEach(id=>$(id).disabled=v);document.querySelectorAll('.clip input,#clips button').forEach(e=>e.disabled=v)};
   video.muted=true;video.play().then(()=>{if(!job||!job.r)video.pause()}).catch(()=>{});
   lock(true);$('stop').hidden=false;$('prog').hidden=false;$('out').textContent='';
   try{
-    audio();
+    await audio().resume().catch(()=>{});
     if(!srcNode){srcNode=ac.createMediaElementSource(video);srcNode.connect(recDest);job.monitor=ac.createGain();srcNode.connect(job.monitor);job.monitor.connect(ac.destination);render.monitor=job.monitor}
+    job.guard=audioGuard();
     for(let k=0;k<list.length&&!job.cancel;k++){
       const i=list[k],q=clips[i],u=$('unique').checked;
       const look=u?{zoom:rand(1,1.05),hue:Math.round(rand(-7,7)),bar:hue(rand(0,360)),speed:rand(.98,1.03)}:PLAIN;
@@ -1950,11 +1987,14 @@ async function render(list){
     }
     say($('st'),job.cancel?'Остановлено.':'Готово. Скачай клипы ниже.');
   }catch(e){video.pause();if(job.r&&job.r.rec.state!=='inactive')job.r.rec.stop();say($('st'),'Монтаж не получился: '+e.message,true)}
-  job=null;lock(false);$('stop').hidden=true;$('prog').hidden=true;
+  if(job.guard)job.guard.stop();job=null;lock(false);$('stop').hidden=true;$('prog').hidden=true;
 }
 $('renderAll').onclick=()=>render(clips.map((_,i)=>i));
 $('stop').onclick=()=>{if(!job)return;job.cancel=true;if(job.r&&job.r.rec.state!=='inactive')job.r.rec.stop()};
 $('again').onclick=analyse;
+$('addClip').onclick=()=>{if(job||!video.duration)return;const len=Math.min(+$('len').value,video.duration),st=Math.max(0,Math.min(video.currentTime,video.duration-Math.min(len,3)));
+  clips.push({start:st,end:Math.min(video.duration,st+len),score:null});listClips();show(clips.length-1);say($('st'),'Клип добавлен с текущего места. Поправь начало и конец или смонтируй сразу.')};
+$('cutMode').onchange=()=>{clipVis();if(video.duration&&!job)analyse()};
 $('look').onchange=$('kind').onchange=()=>{if(video.duration&&!job)analyse()};
 $('cfmt').onchange=()=>{$('cv').closest('.cols').dataset.shape=$('cfmt').value};
 ['len','count'].forEach(id=>$(id).onchange=()=>{if(video.duration&&!job)find()});
@@ -2122,6 +2162,22 @@ function wav(samples,rate){
   samples.forEach((x,i)=>b.setInt16(44+i*2,Math.max(-1,Math.min(1,x))*32767,true));return new Blob([b],{type:'audio/wav'});
 }
 let soundBuf=null;
+/* автосубтитры и загрузка по ссылке работают только с сервером smnskClip; без него убираем эти кнопки и говорим, что делать */
+let hasServer=false;
+function serverUi(){
+  $('subAuto').hidden=!hasServer;$('url').closest('.link').hidden=!hasServer;
+  const sub=$('subSt'),lk=$('linkSt');
+  if(!hasServer){lk.textContent='Загрузка по ссылке работает на своём сервере smnskClip. Здесь выбери видео из галереи или файлом.';
+    if(!sub.textContent)sub.textContent='Автоматические субтитры работают на своём сервере smnskClip. Здесь загрузи SRT или VTT или впиши фразы вручную.'}
+  else{lk.textContent='YouTube, TikTok, Twitch, Kick и прямые ссылки на MP4.';if(sub.textContent.startsWith('Автоматические субтитры работают'))sub.textContent=''}
+}
+serverUi();
+if(!inViewer)fetch('api/ping',{cache:'no-store'}).then(r=>{hasServer=r.ok}).catch(()=>{}).then(async()=>{
+  serverUi();
+  if(hasServer){try{authOn=!!(await (await fetch('api/auth/config')).json()).enabled}catch{}
+    if(authOn&&session){try{await loadProfile()}catch{}}}
+  renderMe();
+});
 $('subAuto').onclick=async()=>{
   const st=$('subSt');
   if(inViewer)return say(st,'Авторасшифровка здесь не работает: нужна версия на своём сервере. Пока загрузи SRT или впиши фразы вручную.',true);
@@ -2339,10 +2395,19 @@ $('skinFile').onchange=e=>{for(const f of e.target.files){const img=new Image();
 paintSkins();load(sceneId,sceneHue);
 
 /* --- пресеты --- */
-const CLIP_IDS=['len','count','kind','look','cfmt','layout','corner','camSize','hook','tag','filter','speed','bar','dust','unique','zoom','panX','panY','subOn','subPreset','subFont','subSize','subY','subOwn','subColor'];
-const readStore=()=>{try{const d=JSON.parse(localStorage.getItem('smnskclip-presets'));return{gen:d?.gen||{},clip:d?.clip||{}}}catch{return{gen:{},clip:{}}}};
+/* показываем только нужные настройки монтажа: вебка нужна лишь в раскладке «Вебка и игра», остальное субтитров только при включённых */
+function clipVis(){
+  const mom=$('cutMode').value==='moments';$('count').closest('label').hidden=!mom;$('look').closest('label').hidden=!mom;
+  const cam=$('layout').value==='cam';$('corner').closest('label').hidden=!cam;$('camSize').closest('label').hidden=!cam;
+  const on=$('subOn').checked,p=$('subOn').closest('details');
+  [...p.children].forEach(c=>{if(c.tagName==='SUMMARY')return;
+    if(c.classList.contains('grid'))[...c.children].forEach((l,i)=>{if(i)l.hidden=!on});else c.hidden=!on});
+}
+$('layout').addEventListener('change',clipVis);$('subOn').addEventListener('change',clipVis);clipVis();
+const CLIP_IDS=['len','cutMode','count','kind','look','cfmt','layout','corner','camSize','hook','tag','filter','speed','bar','dust','unique','zoom','panX','panY','subOn','subPreset','subFont','subSize','subY','subOwn','subColor'];
+const readStore=()=>{try{const d=JSON.parse(localStorage.getItem('smnskclip-presets'));return{gen:d?.gen||{},clip:d?.clip||{},fav:d?.fav||{}}}catch{return{gen:{},clip:{},fav:{}}}};
 let store=readStore();
-const keep=()=>{try{localStorage.setItem('smnskclip-presets',JSON.stringify(store));return true}catch{return false}};
+const keep=()=>{saveProfile();try{localStorage.setItem('smnskclip-presets',JSON.stringify(store));return true}catch{return false}};
 const snapshot={
   gen:()=>({cfg:{...cfg},counts:[...counts],sceneId,sceneHue}),
   clip:()=>({fields:Object.fromEntries(CLIP_IDS.map(id=>{const e=$(id);return[id,e.type==='checkbox'?e.checked:e.value]})),banners:banners.map(({img,node,peek,live,...rest})=>rest)})};
@@ -2352,25 +2417,91 @@ const apply={
     if(Array.isArray(d.counts))counts=SCENES.map((s,i)=>Math.min(s.count[2],Math.max(s.count[1],+d.counts[i]||s.count[3])));
     fill();paintSkins();load(SCENES[d.sceneId]?d.sceneId:0,+d.sceneHue||200);save()},
   clip(d){if(job||!d?.fields)return;for(const id of CLIP_IDS){const v=d.fields[id],e=$(id);if(v===undefined)continue;if(e.type==='checkbox')e.checked=!!v;else e.value=v}
-    $('cv').closest('.cols').dataset.shape=$('cfmt').value;
+    $('cv').closest('.cols').dataset.shape=$('cfmt').value;clipVis();
     if(Array.isArray(d.banners)){banners=d.banners.map(b=>({...BANNER(),...b,img:null,peek:0}));listBanners()}
     if(video.duration)find()}};
 function listPresets(kind){
   const box=$(kind+'Presets');box.textContent='';
   for(const name of Object.keys(store[kind])){
     const use=el('button',{textContent:name});use.onclick=()=>{apply[kind](store[kind][name]);say($(kind+'PsSt'),'Пресет «'+name+'» применён.')};
-    const del=el('button',{textContent:'×'});del.setAttribute('aria-label','Удалить пресет '+name);del.onclick=()=>{delete store[kind][name];keep();listPresets(kind)};
+    const del=el('button',{textContent:'×'});del.setAttribute('aria-label','Удалить пресет '+name);del.onclick=()=>{delete store[kind][name];delete store.fav[kind+':'+name];keep();listPresets(kind);renderPs()};
     box.append(el('span',{className:'preset'},use,del));
   }
 }
 for(const kind of ['gen','clip']){
   $(kind+'PsSave').onclick=()=>{const name=$(kind+'PsName').value.trim()||'Пресет '+(Object.keys(store[kind]).length+1);
-    store[kind][name]=snapshot[kind]();const ok=keep();$(kind+'PsName').value='';listPresets(kind);
+    store[kind][name]=snapshot[kind]();const ok=keep();$(kind+'PsName').value='';listPresets(kind);renderPs();
     say($(kind+'PsSt'),ok?'Сохранено.':'Браузер не даёт хранить пресеты. Скачай их файлом.',!ok)};
   $(kind+'PsOut').onclick=()=>{$(kind+'PsFiles').textContent='';offerFile($(kind+'PsFiles'),new Blob([JSON.stringify(store)],{type:'application/json'}),'smnskclip-presets.json',$(kind+'PsSt'))};
   $(kind+'PsIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());Object.assign(store.gen,d.gen);Object.assign(store.clip,d.clip);keep();listPresets('gen');listPresets('clip');say($(kind+'PsSt'),'Пресеты загружены.')}catch{say($(kind+'PsSt'),'Это не файл пресетов.',true)}e.target.value=''};
   listPresets(kind);
 }
+
+/* ---------- профиль: вход через Telegram, пресеты на сервере ---------- */
+const SES='smnskclip-session';let session=null,me=null,authOn=false,pushT=0,loginRun=0;
+try{session=localStorage.getItem(SES)}catch{}
+const srvApi=(p,o={})=>fetch('api/'+p,{...o,headers:{'content-type':'application/json',...(session?{authorization:'Bearer '+session}:{})}});
+function saveProfile(){
+  if(!session||!me)return;clearTimeout(pushT);
+  pushT=setTimeout(async()=>{try{const r=await srvApi('me',{method:'PUT',body:JSON.stringify({presets:{gen:store.gen,clip:store.clip},fav:store.fav})});
+    say($('meSt'),r.ok?'Пресеты сохранены в профиле.':'Не удалось сохранить в профиле. Они остались в этом браузере.',!r.ok)}catch{say($('meSt'),'Нет связи с сервером. Пресеты остались в этом браузере.',true)}},800);
+}
+async function loadProfile(){
+  const r=await srvApi('me');
+  if(r.status===401){session=null;me=null;try{localStorage.removeItem(SES)}catch{}return}
+  const d=await r.json();me=d.user;
+  for(const k of ['gen','clip'])store[k]={...store[k],...d.data.presets[k]};
+  store.fav={...store.fav,...d.data.fav};
+  try{localStorage.setItem('smnskclip-presets',JSON.stringify(store))}catch{}
+  listPresets('gen');listPresets('clip');saveProfile();
+}
+function renderMe(){
+  const guest=authOn&&!session,inn=authOn&&!!session&&!!me;
+  $('meGuest').hidden=!guest;$('meIn').hidden=!inn;
+  if(inn)$('meHello').textContent='Ты вошёл как '+me.name+(me.username?' (@'+me.username+')':'')+'.';
+  const D=['Вход пока не настроен на сервере.','Вход через Telegram работает на своём сервере smnskClip. Здесь пресеты хранятся в этом браузере и в файле.'],t=$('meSt').textContent;
+  if(!t||D.includes(t))$('meSt').textContent=authOn?'':hasServer?D[0]:D[1];
+  renderPs();
+}
+function renderPs(){
+  const box=$('mePs');box.textContent='';
+  box.append(el('h3',{textContent:me?'Мои пресеты в профиле':'Мои пресеты в этом браузере',style:'margin:0 0 6px'}));
+  const rows=[];for(const kind of ['gen','clip'])for(const name of Object.keys(store[kind]))rows.push({kind,name,fav:!!store.fav[kind+':'+name]});
+  rows.sort((a,b)=>b.fav-a.fav||a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name,'ru'));
+  if(!rows.length)box.append(el('p',{className:'status',textContent:'Пока пусто. Сохрани пресет в разделе «Нарезка» или «Залипалки», и он появится здесь.'}));
+  for(const {kind,name,fav} of rows){
+    const star=el('button',{className:'star',textContent:'★',type:'button'});star.setAttribute('aria-pressed',fav);star.setAttribute('aria-label','Избранное: '+name);
+    star.onclick=()=>{const k=kind+':'+name;if(store.fav[k])delete store.fav[k];else store.fav[k]=1;keep();renderPs()};
+    const use=el('button',{className:'nm',textContent:name,type:'button'});
+    use.onclick=()=>{apply[kind](store[kind][name]);say($(kind+'PsSt'),'Пресет «'+name+'» применён.');$(kind==='gen'?'gen':'cut').scrollIntoView({behavior:'smooth'})};
+    const ren=el('button',{textContent:'✎',type:'button'});ren.setAttribute('aria-label','Переименовать '+name);
+    ren.onclick=()=>{const inp=el('input',{type:'text',maxLength:24,value:name});inp.setAttribute('aria-label','Новое название');use.replaceWith(inp);inp.focus();inp.select();
+      const done=()=>{const nn=inp.value.trim();if(nn&&nn!==name&&!store[kind][nn]){store[kind][nn]=store[kind][name];delete store[kind][name];if(store.fav[kind+':'+name]){store.fav[kind+':'+nn]=1;delete store.fav[kind+':'+name]}keep();listPresets(kind)}renderPs()};
+      inp.onkeydown=e=>{if(e.key==='Enter')done();if(e.key==='Escape')renderPs()};inp.onblur=done};
+    const del=el('button',{textContent:'×',type:'button'});del.setAttribute('aria-label','Удалить '+name);
+    del.onclick=()=>{delete store[kind][name];delete store.fav[kind+':'+name];keep();listPresets(kind);renderPs()};
+    box.append(el('div',{className:'psrow'},star,use,el('small',{textContent:kind==='gen'?'залипалка':'монтаж'}),ren,del));
+  }
+}
+$('meLogin').onclick=async()=>{
+  const st=$('meSt'),run=++loginRun;$('meLogin').disabled=true;say(st,'Готовлю вход…');
+  try{
+    const r=await srvApi('auth/start',{method:'POST'}),d=await r.json();if(!r.ok)throw new Error(d.error||'ошибка сервера');
+    $('meOpen').href=d.link;$('meOpen').hidden=false;
+    say(st,'Открой Telegram, нажми «Старт» у бота и вернись сюда. Жду подтверждения…');
+    for(let i=0;i<300&&run===loginRun;i++){
+      await new Promise(r=>setTimeout(r,2000));
+      const c=await (await srvApi('auth/check?code='+encodeURIComponent(d.code))).json();
+      if(c.state==='expired')throw new Error('время вышло, нажми «Войти через Telegram» ещё раз');
+      if(c.state==='ok'){session=c.token;try{localStorage.setItem(SES,session)}catch{}
+        await loadProfile();$('meOpen').hidden=true;renderMe();say(st,'Готово, ты вошёл. Пресеты из профиля подтянулись.');$('meLogin').disabled=false;return}
+    }
+    if(run===loginRun)throw new Error('никто не подтвердил вход');
+  }catch(e){say(st,'Вход не получился: '+(e.message||'нет связи с сервером'),true);$('meOpen').hidden=true}
+  $('meLogin').disabled=false;
+};
+$('meLogout').onclick=async()=>{try{await srvApi('logout',{method:'POST'})}catch{}session=null;me=null;try{localStorage.removeItem(SES)}catch{}say($('meSt'),'Ты вышел. Пресеты остались в этом браузере.');renderMe()};
+renderMe();
 
 /* вставь сюда ссылку на Telegram, и она появится внизу страницы */
 const TG_LINK='https://t.me/smnskVPN';

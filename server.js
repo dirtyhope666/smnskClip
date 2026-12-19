@@ -75,8 +75,11 @@ function transcribe(req, res) {
   });
 }
 
-http.createServer((req, res) => {
+const profile = require('./profile.js');
+http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://local');
+  if (await profile.handle(req, res, u)) return;
+  if (u.pathname === '/api/ping') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":1}'); }
   if (u.pathname === '/api/transcribe' && req.method === 'POST') return transcribe(req, res);
   if (u.pathname === '/api/get') return get(req, res, u.searchParams.get('url') || '');
   if (u.pathname === '/' || u.pathname === '/index.html') {
