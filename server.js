@@ -157,6 +157,32 @@ const sfail = (res, code, error) => { res.writeHead(code, { ...CORS, 'content-ty
 const safeName = n => (String(n || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 80)) || 'smnskclip.mp4';
 const safeType = t => /^video\/(mp4|webm|quicktime)$/.test(t) ? t : 'application/octet-stream';
 
+const SEND_MAX = 50e6 - 100e3; // столько бот может отправить файлом
+let sending = 0;
+function sendChat(req, res, u) {
+  if (u.pathname !== '/api/send') return false;
+  const cors = { ...CORS, 'access-control-allow-headers': 'content-type,x-init-data' };
+  if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, 'access-control-max-age': '600' }); res.end(); return true; }
+  const done = (code, obj) => { if (!res.headersSent) { res.writeHead(code, { ...cors, 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); } };
+  if (req.method !== 'POST') { done(405, { error: 'только POST' }); return true; }
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').pop().trim();
+  if (limited('t' + ip, 30)) { done(429, { error: 'слишком много отправок, попробуй через час' }); req.resume(); return true; }
+  if (+req.headers['content-length'] > SEND_MAX) { done(413, { error: 'ролик больше 50 МБ, в чат он не пройдёт' }); req.resume(); return true; }
+  if (sending >= 2) { done(503, { error: 'сервер занят, попробуй через минуту' }); req.resume(); return true; }
+  sending++; let size = 0, closed = false; const parts = [];
+  const close = () => { if (!closed) { closed = true; sending--; } };
+  req.on('data', d => { size += d.length; if (size > SEND_MAX) { done(413, { error: 'ролик больше 50 МБ, в чат он не пройдёт' }); parts.length = 0; close(); req.destroy(); } else parts.push(d); });
+  req.on('aborted', close); req.on('error', close);
+  req.on('end', async () => {
+    try {
+      const r = await profile.sendToChat(req.headers['x-init-data'], Buffer.concat(parts), safeName(u.searchParams.get('name')), safeType(u.searchParams.get('type')));
+      done(r.code, r.error ? { error: r.error } : { ok: 1 });
+    } catch { done(502, { error: 'не получилось связаться с Telegram' }); }
+    close();
+  });
+  return true;
+}
+
 function stash(req, res, u) {
   const isUp = u.pathname === '/api/stash', m = u.pathname.match(/^\/api\/dl\/([a-f0-9]{32})$/);
   if (!isUp && !m) return false;
@@ -211,11 +237,18 @@ const profile = require('./profile.js');
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://local');
   if (await profile.handle(req, res, u)) return;
+  if (sendChat(req, res, u)) return;
   if (stash(req, res, u)) return;
   if (u.pathname === '/api/ping') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":1}'); }
   if (u.pathname === '/api/health') return health(res);
   if (u.pathname === '/api/transcribe' && req.method === 'POST') return transcribe(req, res);
   if (u.pathname === '/api/get') return get(req, res, u.searchParams.get('url') || '', u.searchParams);
+  if (u.pathname === '/og.png') { // картинка для карточки ссылки
+    const f = path.join(__dirname, 'og.png');
+    if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+    return fs.createReadStream(f).pipe(res);
+  }
   if (u.pathname === '/' || u.pathname === '/index.html') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     return fs.createReadStream(path.join(__dirname, 'index.html')).pipe(res);

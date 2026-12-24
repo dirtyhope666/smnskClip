@@ -35,6 +35,29 @@ function who(req) {
   const s = rd(F.sessions, {})[sha(t)];
   return s ? String(s.id) : null;
 }
+// кто открыл Mini App: Telegram подписывает initData токеном бота, подделать подпись без токена нельзя
+function miniUser(initData) {
+  const p = new URLSearchParams(String(initData || '')), hash = p.get('hash') || '';
+  p.delete('hash');
+  const check = [...p].map(([k, v]) => k + '=' + v).sort().join('\n');
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(TOKEN).digest();
+  const good = crypto.createHmac('sha256', secret).update(check).digest('hex');
+  if (hash.length !== good.length || !crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(good))) return { error: 'Подпись не сошлась: BOT_TOKEN на сервере должен быть от того же бота, в котором открыт Mini App' };
+  if (Date.now() / 1000 - Number(p.get('auth_date')) > 86400) return { error: 'Вход устарел, закрой и открой Mini App заново' };
+  let user; try { user = JSON.parse(p.get('user')); } catch {}
+  return user && user.id ? { user } : { error: 'Telegram не передал пользователя' };
+}
+function openSession(from) {
+  const users = rd(F.users, {}), id = String(from.id);
+  users[id] = { id, name: [from.first_name, from.last_name].filter(Boolean).join(' ').slice(0, 60) || 'Без имени', username: from.username || '', created: (users[id] && users[id].created) || Date.now() };
+  wr(F.users, users);
+  const token = crypto.randomBytes(32).toString('hex'), sessions = rd(F.sessions, {});
+  sessions[sha(token)] = { id, at: Date.now() };
+  for (const [k, v] of Object.entries(sessions)) if (Date.now() - v.at > 90 * 864e5) delete sessions[k];
+  wr(F.sessions, sessions);
+  return { token, user: users[id] };
+}
+
 // приводим присланные данные к безопасному виду: только объекты с короткими именами, не больше MAX_PRESETS на вид
 function clean(d) {
   const out = { presets: { gen: {}, clip: {} }, fav: {} };
@@ -46,6 +69,7 @@ function clean(d) {
   }
   if (d && d.fav && typeof d.fav === 'object')
     for (const k of Object.keys(d.fav).slice(0, 2 * MAX_PRESETS)) if (k.length <= 50) out.fav[k] = 1;
+  if (d && Array.isArray(d.hist)) out.hist = d.hist.filter(h => h && typeof h === 'object' && JSON.stringify(h).length < 4000).slice(0, 8);
   return out;
 }
 
@@ -76,6 +100,7 @@ async function poll() {
   for (;;) {
     try {
       const r = await tg('getUpdates', { offset, timeout: 25, allowed_updates: ['message'] });
+      if (!r.ok) await new Promise(ok => setTimeout(ok, 30000)); // например, у бота уже есть вебхук
       for (const u of r.result || []) { offset = u.update_id + 1; if (u.message) await onMessage(u.message).catch(() => {}); }
     } catch { await new Promise(r => setTimeout(r, 5000)); }
   }
@@ -87,9 +112,22 @@ setInterval(() => { for (const [k, v] of pending) if (Date.now() - v.at > 900e3)
 async function handle(req, res, u) {
   if (!u.pathname.startsWith('/api/auth') && !u.pathname.startsWith('/api/me') && u.pathname !== '/api/logout') return false;
   const ip = req.socket.remoteAddress || '';
+  // Mini App может быть открыт с другого адреса, поэтому разрешаем запросы оттуда; доступ всё равно по токену
+  res.setHeader('access-control-allow-origin', '*');
+  res.setHeader('access-control-allow-headers', 'content-type,authorization');
+  res.setHeader('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-max-age': '600' }); res.end(); return true; }
   try {
     if (u.pathname === '/api/auth/config') return send(res, 200, { enabled: ENABLED, bot: ENABLED ? BOT : '' }), true;
-    if (!ENABLED) return send(res, 503, { error: 'Вход не настроен: задай BOT_TOKEN и BOT_NAME' }), true;
+    if (u.pathname === '/api/auth/mini' && req.method === 'POST') {
+      if (!TOKEN) return send(res, 503, { error: 'На сервере не задан BOT_TOKEN' }), true;
+      if (limited('m' + ip, 120)) return send(res, 429, { error: 'Слишком много попыток, подожди немного' }), true;
+      const m = miniUser((await body(req)).initData);
+      if (m.error) return send(res, 401, { error: m.error }), true;
+      const s = openSession(m.user);
+      return send(res, 200, { token: s.token, user: { name: s.user.name, username: s.user.username } }), true;
+    }
+    if (!ENABLED && !TOKEN) return send(res, 503, { error: 'Вход не настроен: задай BOT_TOKEN и BOT_NAME' }), true;
     if (u.pathname === '/api/auth/start' && req.method === 'POST') {
       if (limited('s' + ip, 30)) return send(res, 429, { error: 'Слишком много попыток, подожди немного' }), true;
       const code = crypto.randomBytes(9).toString('base64url').replace(/[-_]/g, 'x').slice(0, 12);
@@ -125,4 +163,18 @@ async function handle(req, res, u) {
   }
   return true;
 }
-module.exports = { handle, ENABLED };
+// отправить готовый ролик пользователю Mini App прямо в чат с ботом
+async function sendToChat(initData, buf, name, type) {
+  if (!TOKEN) return { code: 503, error: 'на сервере не задан BOT_TOKEN' };
+  const m = miniUser(initData);
+  if (m.error) return { code: 401, error: m.error };
+  const video = type === 'video/mp4', form = new FormData();
+  form.append('chat_id', String(m.user.id));
+  form.append(video ? 'video' : 'document', new Blob([buf], { type }), name);
+  if (video) form.append('supports_streaming', 'true');
+  const r = await (await fetch(TG_API + '/bot' + TOKEN + '/' + (video ? 'sendVideo' : 'sendDocument'), { method: 'POST', body: form })).json();
+  if (r.ok) return { code: 200 };
+  return { code: 502, error: /blocked|chat not found|initiate/i.test(r.description || '') ? 'открой бота, нажми «Старт» и попробуй ещё раз' : 'Telegram не принял файл: ' + String(r.description || '').slice(0, 120) };
+}
+
+module.exports = { handle, ENABLED, sendToChat };
