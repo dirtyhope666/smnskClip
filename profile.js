@@ -70,6 +70,11 @@ function clean(d) {
   if (d && d.fav && typeof d.fav === 'object')
     for (const k of Object.keys(d.fav).slice(0, 2 * MAX_PRESETS)) if (k.length <= 50) out.fav[k] = 1;
   if (d && Array.isArray(d.hist)) out.hist = d.hist.filter(h => h && typeof h === 'object' && JSON.stringify(h).length < 4000).slice(0, 8);
+  const p = d && d.profile;
+  if (p && typeof p === 'object' && typeof p.nick === 'string' && p.nick.trim()) {
+    const photo = typeof p.photo === 'string' && p.photo.length < 60000 && /^(data:image\/(jpeg|png|webp);base64,|https:\/\/)/.test(p.photo) ? p.photo : '';
+    out.profile = { nick: p.nick.slice(0, 32), user: String(p.user || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 32), photo, t: +p.t || 0 };
+  }
   return out;
 }
 
